@@ -19,12 +19,16 @@ import java.util.stream.Stream;
 public class DocumentImporter {
 
     private final MongoCollection<Document> collection;
+    private void createTextIndex() {
+        collection.createIndex(
+                com.mongodb.client.model.Indexes.text("content")
+        );
+    }
 
     public DocumentImporter() {
         MongoClient client = MongoClients.create("mongodb://localhost:27017");
-        collection = client
-                .getDatabase("nosql_search")
-                .getCollection("documents");
+        collection = client.getDatabase("nosql_search").getCollection("documents");
+        createTextIndex();
     }
 
     public void importFile(Path path) {
@@ -107,6 +111,19 @@ public class DocumentImporter {
 
         } catch (Exception e) {
             throw new RuntimeException("Could not calculate hash", e);
+        }
+    }
+
+    public void search(String searchText) {
+        var results = collection.find(
+                com.mongodb.client.model.Filters.text(searchText)
+        );
+
+        System.out.println("\nSearch results for: " + searchText);
+
+        for (Document document : results) {
+            System.out.println("\nFile: " + document.getString("fileName"));
+            System.out.println("Content: " + document.getString("content"));
         }
     }
 }

@@ -15,21 +15,24 @@ public class Main {
         System.out.println("=== NoSQL Search Engine ===");
         System.out.println("1. Import a single file");
         System.out.println("2. Import a directory");
+        System.out.println("3. Search documents");
 
         System.out.print("Choose option: ");
 
         String choice = scanner.nextLine();
 
-        System.out.print("Enter file or directory path: ");
-
-        String path = scanner.nextLine();
-
         if (choice.equals("1")) {
+            System.out.print("Enter file path: ");
+            String path = scanner.nextLine();
             importer.importFile(Path.of(path));
-
         } else if (choice.equals("2")) {
+            System.out.print("Enter directory path: ");
+            String path = scanner.nextLine();
             importer.importDirectory(Path.of(path));
-
+        } else if (choice.equals("3")) {
+            System.out.print("Enter search word: ");
+            String searchText = scanner.nextLine();
+            importer.search(searchText);
         } else {
             System.out.println("Invalid option");
         }
