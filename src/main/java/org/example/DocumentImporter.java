@@ -172,28 +172,50 @@ public class DocumentImporter {
     }
 
     public void searchChunks(String searchText) {
-        var results = collection.find(
-                Filters.regex("chunks", searchText, "i")
-        );
+        List<Double> searchEmbedding = embeddingService.generateEmbedding(searchText);
 
-        System.out.println("\nChunk search results for: " + searchText);
+        List<Document> results = collection.find().into(new ArrayList<>());
+
+        System.out.println("\nSemantic search results for: " + searchText);
+
+        double threshold = 0.5;
+        boolean found = false;
 
         for (Document document : results) {
             String fileName = document.getString("fileName");
-            var chunks = document.getList("chunks", String.class);
+            List<?> chunks = document.getList("chunks", Object.class);
 
             if (chunks == null) {
                 continue;
             }
 
             for (int i = 0; i < chunks.size(); i++) {
-                String chunk = chunks.get(i);
+                if (!(chunks.get(i) instanceof Document chunk)) {
+                    continue;
+                }
+                String chunkText = chunk.getString("text");
+                List<Double> chunkEmbedding = chunk.getList("embedding", Double.class);
 
-                if (chunk.toLowerCase().contains(searchText.toLowerCase())) {
+                if (chunkText == null || chunkEmbedding == null) {
+                    continue;
+                }
+
+                double similarity = embeddingService.cosineSimilarity(
+                        searchEmbedding,
+                        chunkEmbedding
+                );
+
+                if (similarity >= threshold) {
+                    found = true;
                     System.out.println("\nFile: " + fileName);
-                    System.out.println("Chunk " + (i + 1) + ": " + chunk);
+                    System.out.println("Chunk " + (i + 1) + ": " + chunkText);
+                    System.out.println("Similarity: " + similarity);
                 }
             }
+        }
+
+        if (!found) {
+            System.out.println("No relevant chunks found.");
         }
     }
 
