@@ -1,6 +1,10 @@
 
 package org.example;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoCollection;
@@ -19,6 +23,8 @@ import java.util.stream.Stream;
 public class DocumentImporter {
 
     private final MongoCollection<Document> collection;
+    private final RedisCache cache;
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private void createTextIndex() {
         collection.createIndex(
                 com.mongodb.client.model.Indexes.text("content")
@@ -29,6 +35,7 @@ public class DocumentImporter {
         MongoClient client = MongoClients.create("mongodb://localhost:27017");
         collection = client.getDatabase("nosql_search").getCollection("documents");
         createTextIndex();
+        cache = new RedisCache();
     }
 
     public void importFile(Path path) {
@@ -121,16 +128,44 @@ public class DocumentImporter {
     }
 
     public void search(String searchText) {
+        long searchCount = cache.increment("search_count");
+        cache.addToHistory(searchText);
+        String cacheKey = createCacheKey(searchText);
+        String cachedResult = cache.get(cacheKey);
+
+        if (cachedResult != null) {
+            System.out.println("\nCache hit! Results retrieved from Redis.");
+            System.out.println(cachedResult);
+            return;
+        }
+
+        System.out.println("\nCache miss! Searching MongoDB.");
+
         var results = collection.find(
-                com.mongodb.client.model.Filters.text(searchText)
+                Filters.text(searchText)
         );
 
-        System.out.println("\nSearch results for: " + searchText);
+        StringBuilder output = new StringBuilder();
+        output.append("Search results for: ").append(searchText).append("\n");
+
+        boolean found = false;
 
         for (Document document : results) {
-            System.out.println("\nFile: " + document.getString("fileName"));
-            System.out.println("Content: " + document.getString("content"));
+            found = true;
+            output.append("\nFile: ").append(document.getString("fileName"));
+            output.append("\nContent: ").append(document.getString("content"));
+            output.append("\n");
         }
+
+        if (!found) {
+            output.append("\nNo results found.");
+        }
+
+        String result = output.toString();
+
+        cache.set(cacheKey, result, 300);
+
+        System.out.println(result);
     }
 
     public void searchChunks(String searchText) {
@@ -156,6 +191,25 @@ public class DocumentImporter {
                     System.out.println("Chunk " + (i + 1) + ": " + chunk);
                 }
             }
+        }
+    }
+
+    private String createCacheKey(String searchText) {
+        return "search:" + searchText.toLowerCase().trim();
+    }
+
+    public void showSearchHistory() {
+        var history = cache.getHistory();
+
+        System.out.println("\nSearch history:");
+
+        if (history.isEmpty()) {
+            System.out.println("No searches found.");
+            return;
+        }
+
+        for (String search : history) {
+            System.out.println(search);
         }
     }
 }
