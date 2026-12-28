@@ -2,6 +2,7 @@
 package org.example;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Scanner;
 
 public class Main {
@@ -9,6 +10,10 @@ public class Main {
     public static void main(String[] args) {
 
         DocumentImporter importer = new DocumentImporter();
+
+        /* EmbeddingService embeddingService = new EmbeddingService();
+        List<Double> embedding = embeddingService.generateEmbedding("Detta är ett test.");
+        System.out.println("Embedding size: " + embedding.size());*/
 
         Scanner scanner = new Scanner(System.in);
 

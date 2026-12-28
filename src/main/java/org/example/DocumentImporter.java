@@ -17,7 +17,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.stream.Stream;
 
 public class DocumentImporter {
@@ -25,6 +27,7 @@ public class DocumentImporter {
     private final MongoCollection<Document> collection;
     private final RedisCache cache;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final EmbeddingService embeddingService = new EmbeddingService();
     private void createTextIndex() {
         collection.createIndex(
                 com.mongodb.client.model.Indexes.text("content")
@@ -66,7 +69,7 @@ public class DocumentImporter {
                     .find(Filters.eq("path", path.toAbsolutePath().normalize().toString()))
                     .first();
 
-            if (existing != null && hash.equals(existing.getString("hash")) && existing.containsKey("chunks")) {
+            if (existing != null && hash.equals(existing.getString("hash")) && hasEmbeddings(existing)) {
                 System.out.println("Unchanged: " + path);
                 return;
             }
@@ -78,7 +81,7 @@ public class DocumentImporter {
                     .append("fileName", path.getFileName().toString())
                     .append("path", path.toAbsolutePath().normalize().toString())
                     .append("content", content)
-                    .append("chunks", chunker.splitIntoChunks(content))
+                    .append("chunks", createChunkDocuments(content))
                     .append("hash", hash)
                     .append("lastModified", Instant.now().toString());
 
@@ -211,5 +214,39 @@ public class DocumentImporter {
         for (String search : history) {
             System.out.println(search);
         }
+    }
+
+    private List<Document> createChunkDocuments(String content) {
+        TextChunker chunker = new TextChunker();
+        List<String> chunks = chunker.splitIntoChunks(content);
+        List<Document> chunkDocuments = new ArrayList<>();
+
+        for (String chunk : chunks) {
+            List<Double> embedding = embeddingService.generateEmbedding(chunk);
+
+            Document chunkDocument = new Document()
+                    .append("text", chunk)
+                    .append("embedding", embedding);
+
+            chunkDocuments.add(chunkDocument);
+        }
+
+        return chunkDocuments;
+    }
+
+    private boolean hasEmbeddings(Document document) {
+        List<?> chunks = document.getList("chunks", Object.class);
+
+        if (chunks == null || chunks.isEmpty()) {
+            return false;
+        }
+
+        for (Object item : chunks) {
+            if (!(item instanceof Document chunk) || !chunk.containsKey("embedding")) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }
