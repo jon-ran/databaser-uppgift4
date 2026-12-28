@@ -16,6 +16,7 @@ public class Main {
         System.out.println("1. Import a single file");
         System.out.println("2. Import a directory");
         System.out.println("3. Search documents");
+        System.out.println("4. Search document chunks");
 
         System.out.print("Choose option: ");
 
@@ -33,6 +34,10 @@ public class Main {
             System.out.print("Enter search word: ");
             String searchText = scanner.nextLine();
             importer.search(searchText);
+        } else if (choice.equals("4")) {
+            System.out.print("Enter search word: ");
+            String searchText = scanner.nextLine();
+            importer.searchChunks(searchText);
         } else {
             System.out.println("Invalid option");
         }

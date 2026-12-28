@@ -59,15 +59,19 @@ public class DocumentImporter {
                     .find(Filters.eq("path", path.toAbsolutePath().normalize().toString()))
                     .first();
 
-            if (existing != null && hash.equals(existing.getString("hash"))) {
+            if (existing != null && hash.equals(existing.getString("hash")) && existing.containsKey("chunks")) {
                 System.out.println("Unchanged: " + path);
                 return;
             }
+
+            TextChunker chunker = new TextChunker();
+            System.out.println("Generated chunks: " + chunker.splitIntoChunks(content));
 
             Document document = new Document()
                     .append("fileName", path.getFileName().toString())
                     .append("path", path.toAbsolutePath().normalize().toString())
                     .append("content", content)
+                    .append("chunks", chunker.splitIntoChunks(content))
                     .append("hash", hash)
                     .append("lastModified", Instant.now().toString());
 
@@ -76,6 +80,8 @@ public class DocumentImporter {
                     document,
                     new com.mongodb.client.model.ReplaceOptions().upsert(true)
             );
+
+            System.out.println("Saved document with chunks: " + document.get("chunks"));
 
             System.out.println("Imported: " + path);
 
@@ -124,6 +130,32 @@ public class DocumentImporter {
         for (Document document : results) {
             System.out.println("\nFile: " + document.getString("fileName"));
             System.out.println("Content: " + document.getString("content"));
+        }
+    }
+
+    public void searchChunks(String searchText) {
+        var results = collection.find(
+                Filters.regex("chunks", searchText, "i")
+        );
+
+        System.out.println("\nChunk search results for: " + searchText);
+
+        for (Document document : results) {
+            String fileName = document.getString("fileName");
+            var chunks = document.getList("chunks", String.class);
+
+            if (chunks == null) {
+                continue;
+            }
+
+            for (int i = 0; i < chunks.size(); i++) {
+                String chunk = chunks.get(i);
+
+                if (chunk.toLowerCase().contains(searchText.toLowerCase())) {
+                    System.out.println("\nFile: " + fileName);
+                    System.out.println("Chunk " + (i + 1) + ": " + chunk);
+                }
+            }
         }
     }
 }
