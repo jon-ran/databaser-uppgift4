@@ -1,3 +1,4 @@
+
 package org.example;
 
 import java.util.ArrayList;
@@ -8,36 +9,33 @@ public class TextChunker {
     public List<String> splitIntoChunks(String text) {
         List<String> chunks = new ArrayList<>();
 
-        int chunkSize = 500;
-        int overlap = 100;
+        String trimmedText = text.trim();
+
+        if (trimmedText.isEmpty()) {
+            return chunks;
+        }
+
+        String[] words = trimmedText.split("\\s+");
+
+        int chunkSize = 300;
+        int overlap = 40;
         int start = 0;
 
-        while (start < text.length()) {
-            int end = Math.min(start + chunkSize, text.length());
+        while (start < words.length) {
+            int end = Math.min(start + chunkSize, words.length);
 
-            if (end < text.length()) {
-                int lastSpace = text.lastIndexOf(' ', end);
+            String chunk = String.join(
+                    " ",
+                    java.util.Arrays.copyOfRange(words, start, end)
+            );
 
-                if (lastSpace > start + chunkSize / 2) {
-                    end = lastSpace;
-                }
-            }
+            chunks.add(chunk);
 
-            String chunk = text.substring(start, end).trim();
-
-            if (!chunk.isEmpty()) {
-                chunks.add(chunk);
+            if (end == words.length) {
+                break;
             }
 
             start = end - overlap;
-
-            if (start < 0) {
-                start = 0;
-            }
-
-            if (end == text.length()) {
-                break;
-            }
         }
 
         return chunks;

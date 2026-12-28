@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Stream;
+import java.util.Comparator;
 
 public class DocumentImporter {
 
@@ -130,9 +131,11 @@ public class DocumentImporter {
         }
     }
 
+
     public void search(String searchText) {
         long searchCount = cache.increment("search_count");
         cache.addToHistory(searchText);
+
         String cacheKey = createCacheKey(searchText);
         String cachedResult = cache.get(cacheKey);
 
@@ -146,6 +149,10 @@ public class DocumentImporter {
 
         var results = collection.find(
                 Filters.text(searchText)
+        ).projection(
+                com.mongodb.client.model.Projections.metaTextScore("score")
+        ).sort(
+                com.mongodb.client.model.Sorts.metaTextScore("score")
         );
 
         StringBuilder output = new StringBuilder();
@@ -155,8 +162,27 @@ public class DocumentImporter {
 
         for (Document document : results) {
             found = true;
-            output.append("\nFile: ").append(document.getString("fileName"));
-            output.append("\nContent: ").append(document.getString("content"));
+
+            String content = document.getString("content");
+            String fileName = document.getString("fileName");
+            Double score = document.getDouble("score");
+
+            int matchPosition = content.toLowerCase()
+                    .indexOf(searchText.toLowerCase());
+
+            String excerpt;
+
+            if (matchPosition >= 0) {
+                int start = Math.max(0, matchPosition - 60);
+                int end = Math.min(content.length(), matchPosition + searchText.length() + 100);
+                excerpt = content.substring(start, end);
+            } else {
+                excerpt = content.substring(0, Math.min(content.length(), 160));
+            }
+
+            output.append("\nFile: ").append(fileName);
+            output.append("\nExcerpt: ").append(excerpt);
+            output.append("\nMatch score: ").append(score);
             output.append("\n");
         }
 
@@ -171,15 +197,14 @@ public class DocumentImporter {
         System.out.println(result);
     }
 
+
+
     public void searchChunks(String searchText) {
         List<Double> searchEmbedding = embeddingService.generateEmbedding(searchText);
 
         List<Document> results = collection.find().into(new ArrayList<>());
 
-        System.out.println("\nSemantic search results for: " + searchText);
-
-        double threshold = 0.5;
-        boolean found = false;
+        List<Document> matches = new ArrayList<>();
 
         for (Document document : results) {
             String fileName = document.getString("fileName");
@@ -193,6 +218,7 @@ public class DocumentImporter {
                 if (!(chunks.get(i) instanceof Document chunk)) {
                     continue;
                 }
+
                 String chunkText = chunk.getString("text");
                 List<Double> chunkEmbedding = chunk.getList("embedding", Double.class);
 
@@ -205,19 +231,44 @@ public class DocumentImporter {
                         chunkEmbedding
                 );
 
-                if (similarity >= threshold) {
-                    found = true;
-                    System.out.println("\nFile: " + fileName);
-                    System.out.println("Chunk " + (i + 1) + ": " + chunkText);
-                    System.out.println("Similarity: " + similarity);
+                if (similarity >= 0.5) {
+                    Document match = new Document()
+                            .append("fileName", fileName)
+                            .append("chunkNumber", i + 1)
+                            .append("text", chunkText)
+                            .append("similarity", similarity);
+
+                    matches.add(match);
                 }
             }
         }
 
-        if (!found) {
+        matches.sort(
+                Comparator.comparingDouble(
+                        (Document match) -> match.getDouble("similarity")
+                ).reversed()
+        );
+
+        System.out.println("\nSemantic search results for: " + searchText);
+
+        if (matches.isEmpty()) {
             System.out.println("No relevant chunks found.");
+            return;
+        }
+
+        int limit = Math.min(matches.size(), 5);
+
+        for (int i = 0; i < limit; i++) {
+            Document match = matches.get(i);
+
+            System.out.println("\nRank: " + (i + 1));
+            System.out.println("File: " + match.getString("fileName"));
+            System.out.println("Chunk: " + match.getInteger("chunkNumber"));
+            System.out.println("Text: " + match.getString("text"));
+            System.out.println("Similarity: " + match.getDouble("similarity"));
         }
     }
+
 
     private String createCacheKey(String searchText) {
         return "search:" + searchText.toLowerCase().trim();

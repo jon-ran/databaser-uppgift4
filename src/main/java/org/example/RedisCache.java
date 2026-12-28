@@ -30,6 +30,7 @@ public class RedisCache {
 
     public void addToHistory(String searchText) {
         commands.lpush("search_history", searchText);
+        commands.ltrim("search_history", 0, 19);
     }
 
     public java.util.List<String> getHistory() {
