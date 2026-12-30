@@ -29,6 +29,7 @@ public class DocumentImporter {
     private final RedisCache cache;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final EmbeddingService embeddingService = new EmbeddingService();
+    private final MongoClient client;
     private void createTextIndex() {
         collection.createIndex(
                 com.mongodb.client.model.Indexes.text("content")
@@ -36,7 +37,7 @@ public class DocumentImporter {
     }
 
     public DocumentImporter() {
-        MongoClient client = MongoClients.create("mongodb://localhost:27017");
+        client = MongoClients.create("mongodb://localhost:27017");
         collection = client.getDatabase("nosql_search").getCollection("documents");
         createTextIndex();
         cache = new RedisCache();
@@ -138,13 +139,14 @@ public class DocumentImporter {
 
         String cacheKey = createCacheKey(searchText);
         String cachedResult = cache.get(cacheKey);
-
         if (cachedResult != null) {
+            cache.increment("cache_hits");
             System.out.println("\nCache hit! Results retrieved from Redis.");
             System.out.println(cachedResult);
             return;
         }
 
+        cache.increment("cache_misses");
         System.out.println("\nCache miss! Searching MongoDB.");
 
         var results = collection.find(
@@ -199,14 +201,32 @@ public class DocumentImporter {
 
 
 
+
     public void searchChunks(String searchText) {
-        List<Double> searchEmbedding = embeddingService.generateEmbedding(searchText);
+
+        cache.increment("search_count");
+        cache.addToHistory(searchText);
+
+        String cacheKey = "vector_search:" + searchText.toLowerCase().trim();
+        String cachedResult = cache.get(cacheKey);
+
+        if (cachedResult != null) {
+            cache.increment("cache_hits");
+            System.out.println(cachedResult);
+            return;
+        }
+
+        cache.increment("cache_misses");
+
+        List<Double> searchEmbedding =
+                embeddingService.generateEmbedding(searchText);
 
         List<Document> results = collection.find().into(new ArrayList<>());
 
         List<Document> matches = new ArrayList<>();
 
         for (Document document : results) {
+
             String fileName = document.getString("fileName");
             List<?> chunks = document.getList("chunks", Object.class);
 
@@ -215,12 +235,14 @@ public class DocumentImporter {
             }
 
             for (int i = 0; i < chunks.size(); i++) {
+
                 if (!(chunks.get(i) instanceof Document chunk)) {
                     continue;
                 }
 
                 String chunkText = chunk.getString("text");
-                List<Double> chunkEmbedding = chunk.getList("embedding", Double.class);
+                List<Double> chunkEmbedding =
+                        chunk.getList("embedding", Double.class);
 
                 if (chunkText == null || chunkEmbedding == null) {
                     continue;
@@ -232,6 +254,7 @@ public class DocumentImporter {
                 );
 
                 if (similarity >= 0.5) {
+
                     Document match = new Document()
                             .append("fileName", fileName)
                             .append("chunkNumber", i + 1)
@@ -249,25 +272,38 @@ public class DocumentImporter {
                 ).reversed()
         );
 
-        System.out.println("\nSemantic search results for: " + searchText);
+        StringBuilder output = new StringBuilder();
+
+        output.append("\nSemantic search results for: ")
+                .append(searchText);
 
         if (matches.isEmpty()) {
-            System.out.println("No relevant chunks found.");
-            return;
+
+            output.append("\nNo relevant chunks found.");
+
+        } else {
+
+            int limit = Math.min(matches.size(), 5);
+
+            for (int i = 0; i < limit; i++) {
+
+                Document match = matches.get(i);
+
+                output.append("\n\nRank: ").append(i + 1);
+                output.append("\nFile: ").append(match.getString("fileName"));
+                output.append("\nChunk: ").append(match.getInteger("chunkNumber"));
+                output.append("\nText: ").append(match.getString("text"));
+                output.append("\nSimilarity: ").append(match.getDouble("similarity"));
+            }
         }
 
-        int limit = Math.min(matches.size(), 5);
+        String result = output.toString();
 
-        for (int i = 0; i < limit; i++) {
-            Document match = matches.get(i);
+        cache.set(cacheKey, result, 300);
 
-            System.out.println("\nRank: " + (i + 1));
-            System.out.println("File: " + match.getString("fileName"));
-            System.out.println("Chunk: " + match.getInteger("chunkNumber"));
-            System.out.println("Text: " + match.getString("text"));
-            System.out.println("Similarity: " + match.getDouble("similarity"));
-        }
+        System.out.println(result);
     }
+
 
 
     private String createCacheKey(String searchText) {
@@ -321,5 +357,10 @@ public class DocumentImporter {
         }
 
         return true;
+    }
+    
+    public void close() {
+        cache.close();
+        client.close();
     }
 }
