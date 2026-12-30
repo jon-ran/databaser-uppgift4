@@ -1,0 +1,19 @@
+Java is used to develop many different types of applications.
+
+MongoDB stores data in flexible documents instead of traditional rows and columns.
+
+Redis is an in-memory database that can be used to cache search results.
+
+Text embeddings represent text as numerical vectors.
+
+Vector search compares embeddings to find text with similar meaning.
+
+Full-text search looks for specific words in stored documents.
+
+Chunking divides large documents into smaller pieces.
+
+Overlapping chunks help preserve context between neighboring text sections.
+
+A cache can improve performance by avoiding repeated database queries.
+
+Automated tests help developers find errors before releasing software.
